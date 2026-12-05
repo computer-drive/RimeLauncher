@@ -1,20 +1,42 @@
-from PySide6.QtWidgets import (QApplication, QPushButton,
-    QVBoxLayout, QLabel, QWidget, QMainWindow,  QTabWidget, QStatusBar, QProgressBar
+from datetime import datetime
+import getpass
+from typing import override
+
+from PySide6.QtWidgets import (QApplication, QPushButton, QHBoxLayout, QMenu, QToolButton,
+    QVBoxLayout, QLabel, QWidget, QMainWindow,  QTabWidget, QStatusBar, QProgressBar, 
 )
-from PySide6.QtGui import QAction, QKeySequence, QActionGroup
-from PySide6.QtCore import QRect
+from PySide6.QtGui import QAction, QKeySequence, QActionGroup, QFont, QShowEvent
+from PySide6.QtCore import QRect, Qt, Signal
+
+from .services import Accounts
+
 
 class MainWindow(QMainWindow):
+    status_label: QLabel
+    menu_account_group: QActionGroup
+    title_label: QLabel
+
+    loaded = Signal()
+
     def __init__(self):
         super().__init__()
+
 
         self.setWindowTitle("Rime Launcher")
         self.setGeometry(QRect(0, 0, 800, 600))
 
         self.init_ui()
         self.create_menu()
-        
-        self.statusBar().showMessage("就绪")
+        self.create_status_bar()
+
+        self.loaded.connect(self.on_show)
+
+    @override
+    def showEvent(self, event: QShowEvent):
+        super().showEvent(event)
+
+        self.loaded.emit()
+
 
     def create_menu(self):
         menubar = self.menuBar()
@@ -44,18 +66,9 @@ class MainWindow(QMainWindow):
 
         accounts_menu = menubar.addMenu("账户(&A)")
 
-        accounts = ["账户1", "账户2", "账户3"]
 
-        account_group = QActionGroup(self)
+        self.menu_account_group = QActionGroup(self)
         
-        for account in accounts:
-            account_action = QAction(account, self)
-            account_action.setStatusTip(f"设置默认账户为 {account}")
-
-
-            account_action.setCheckable(True)
-            account_group.addAction(account_action)
-            accounts_menu.addAction(account_action)
 
         accounts_menu.addSeparator()
 
@@ -118,10 +131,89 @@ class MainWindow(QMainWindow):
 
         #endregion
 
+    def create_status_bar(self):
+        
+        status = QStatusBar()
+        self.setStatusBar(status)
+        
+
+        # 左侧状态栏
+        self.status_label = QLabel("就绪")
+        status.addWidget(self.status_label)
+
+        self.status_progress = QProgressBar(self)
+        self.status_progress.setRange(0, 0)
+        status.addPermanentWidget(self.status_progress)
 
     def init_ui(self):
+        # region 基础布局
         widegt = QWidget()
         self.setCentralWidget(widegt)
 
-        layout = QVBoxLayout()
+        
+        layout = QHBoxLayout()
         widegt.setLayout(layout)
+
+        left_widget = QWidget()
+        left_layout = QVBoxLayout()
+        left_layout.setAlignment(Qt.AlignmentFlag.AlignTop)
+        left_widget.setLayout(left_layout)
+        layout.addWidget(left_widget)
+
+        right_widget = QWidget()
+        right_layout = QVBoxLayout()
+        right_layout.setAlignment(Qt.AlignmentFlag.AlignBottom)
+        right_widget.setLayout(right_layout)
+        layout.addWidget(right_widget)
+        #endregion
+
+        
+
+        self.title_label = QLabel()
+        font = QFont()
+        font.setPointSize(20)
+        font.setBold(True)
+        self.title_label.setFont(font)
+        left_layout.addWidget(self.title_label)
+
+        tool_button = QPushButton(self)
+        tool_button.setText("启动")
+        right_layout.addWidget(tool_button)
+    
+
+    def on_show(self):
+        self.status_label.setText("正在加载")
+
+        #region 更新标题
+
+        now = datetime.now()
+        
+        greet = ""
+        if 6 <= now.hour < 8:
+            greet = "早上好"
+        elif 8 <= now.hour < 12:
+            greet = "上午好"
+        elif 12 <= now.hour < 18:
+            greet = "下午好"
+        else:
+            greet = "晚上好"
+
+        username = getpass.getuser()
+
+        self.title_label.setText(f"{greet}， {username}。")
+        #endregion
+
+        #region 更新账户菜单
+        accounts = Accounts.get_all()
+
+        for i, account in enumerate(accounts):
+            action = self.menu_account_group.addAction(account.name)
+            action.setCheckable(True)
+            action.setChecked(i == 0)
+        #endregion
+
+        self.status_progress.setVisible(False)
+        self.status_label.setText("就绪")
+
+
+
