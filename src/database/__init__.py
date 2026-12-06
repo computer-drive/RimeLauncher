@@ -1,6 +1,6 @@
-lazy from peewee import SqliteDatabase
+from peewee import SqliteDatabase
 
-lazy from ..paths import paths
+from ..paths import paths
 
 from .model import *
 

@@ -134,5 +134,5 @@ files = [
 
 [metadata]
 lock-version = "2.1"
-python-versions = ">=3.15, <3.16"
-content-hash = "811104821d7e5692b8f64fda6cde14dd651a0839ab0f052b58856417c763b28b"
+python-versions = ">=3.14,<3.16"
+content-hash = "b6f2c9f4a31096d32cda388a077c6ae18cd2da80591f48cc220b6f751c6908f8"

@@ -9,15 +9,15 @@ class Paths:
     @classmethod
     def get_paths(cls):
         return cls(
-            Path.home() / ".cinder",
-            Path.home() / ".cinder" / "cache"
+            Path.home() / ".rime",
+            Path.home() / ".rime" / "cache"
         ).ensure()
 
     
 
     @property
     def lock(self):
-        return self.data / "cinder.lock" # 排它锁文件
+        return self.data / "rime.lock" # 排它锁文件
     
     @property
     def config(self):

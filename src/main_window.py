@@ -2,28 +2,33 @@ from datetime import datetime
 import getpass
 from typing import override
 
-from PySide6.QtWidgets import (QApplication, QPushButton, QHBoxLayout, QMenu, QToolButton,
-    QVBoxLayout, QLabel, QWidget, QMainWindow,  QTabWidget, QStatusBar, QProgressBar, 
+from PySide6.QtWidgets import ( QPushButton, QHBoxLayout,
+    QMenu,  QVBoxLayout, QLabel, QWidget, QMainWindow,
+     QStatusBar, QProgressBar, 
 )
 from PySide6.QtGui import QAction, QKeySequence, QActionGroup, QFont, QShowEvent
-from PySide6.QtCore import QRect, Qt, Signal
+from PySide6.QtCore import  Qt, Signal
 
 from .services import Accounts
-
+from .gui.accounts import CreateAccountDialog
+from .utils.modal import show_modal
 
 class MainWindow(QMainWindow):
     status_label: QLabel
     menu_account_group: QActionGroup
     title_label: QLabel
+    accounts_menu: QMenu
 
     loaded = Signal()
 
     def __init__(self):
         super().__init__()
 
+        self.menu_account_group = QActionGroup(self)
+        self.menu_account_group.setExclusive(True)
 
         self.setWindowTitle("Rime Launcher")
-        self.setGeometry(QRect(0, 0, 800, 600))
+        self.resize(800, 600)
 
         self.init_ui()
         self.create_menu()
@@ -54,9 +59,6 @@ class MainWindow(QMainWindow):
         instance_open_action.setStatusTip("导入实例包")
         instance_menu.addAction(instance_open_action)
 
-        
-
-        instance_menu.addSeparator()
 
         instance_manage_action = QAction("管理(&M)", self)
         instance_manage_action.setShortcut(QKeySequence.fromString("Ctrl+M"))
@@ -64,23 +66,20 @@ class MainWindow(QMainWindow):
         instance_menu.addAction(instance_manage_action)
         #endregion
 
-        accounts_menu = menubar.addMenu("账户(&A)")
+        self.accounts_menu = menubar.addMenu("账户(&A)")
 
-
-        self.menu_account_group = QActionGroup(self)
-        
-
-        accounts_menu.addSeparator()
 
         new_action = QAction("新建(&N)", self)
         new_action.setStatusTip("创建新账户")
         new_action.setShortcut(QKeySequence.fromString("Ctrl+Shift+N"))
-        accounts_menu.addAction(new_action)
+        new_action.triggered.connect(self.new_account)
+        self.accounts_menu.addAction(new_action)
 
         manage_action = QAction("管理(&M)", self)
         manage_action.setStatusTip("管理账户")
         manage_action.setShortcut(QKeySequence.fromString("Ctrl+Shift+M"))
-        accounts_menu.addAction(manage_action)
+        self.accounts_menu.addAction(manage_action)
+
 
         #region download_menu
         download_menu = menubar.addMenu("下载(&D)")
@@ -206,14 +205,20 @@ class MainWindow(QMainWindow):
         #region 更新账户菜单
         accounts = Accounts.get_all()
 
+        if len(accounts) > 0:
+            self.accounts_menu.addSeparator()
+
         for i, account in enumerate(accounts):
             action = self.menu_account_group.addAction(account.name)
             action.setCheckable(True)
             action.setChecked(i == 0)
+            self.accounts_menu.addAction(action)
+
         #endregion
 
         self.status_progress.setVisible(False)
         self.status_label.setText("就绪")
 
-
+    def new_account(self):
+        show_modal(self, CreateAccountDialog())
 
