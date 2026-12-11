@@ -6,6 +6,8 @@ from PySide6.QtWidgets import QDialog, QVBoxLayout, QLabel, QTextEdit, QHBoxLayo
 from PySide6.QtGui import QFont
 from PySide6.QtCore import Qt
 
+from .utils.logging import get_logger
+
 
 class ErrorDialog[T: BaseException](QDialog):
 
@@ -63,8 +65,9 @@ class ErrorDialog[T: BaseException](QDialog):
 
 
 
-
 def exception_hook[T: BaseException](type: type[T], value: T, traceback: TracebackType):
+    get_logger().exception(value, exc_info=(type, value, traceback))
+
     dialog = ErrorDialog(type, value, traceback)
     dialog.exec()
 

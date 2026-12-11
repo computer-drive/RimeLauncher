@@ -4,19 +4,31 @@ from PySide6.QtWidgets import QApplication
 
 from src.excepthook import exception_hook
 from src.main_window import MainWindow
+from src.utils.logging import get_logger
+from src.utils.translator import install_translator
 
 sys.excepthook = exception_hook
 
+app = QApplication(sys.argv)
 
+logger = get_logger("Main")
 
 if __name__ == "__main__":
-    app = QApplication([])
 
+    install_translator(app)
 
+    logger.info("Rime Launcher 启动。")
 
     window = MainWindow()
     window.show()
-    app.exec()
+
+    
+    logger.info(f"Rime Launcher 退出（退出码：{app.exec()}）")
+
+
+
+    
+
         
         
 

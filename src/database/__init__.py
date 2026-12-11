@@ -1,6 +1,6 @@
 from peewee import SqliteDatabase
 
-from ..paths import paths
+from ..utils.paths import paths
 
 from .model import *
 
