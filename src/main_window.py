@@ -34,6 +34,7 @@ class MainWindow(QMainWindow):
         self.create_menu()
         self.create_status_bar()
 
+
         self.loaded.connect(self.on_show)
 
     @override

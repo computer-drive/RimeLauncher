@@ -6,16 +6,19 @@ from src.excepthook import exception_hook
 from src.main_window import MainWindow
 from src.utils.logging import get_logger
 from src.utils.translator import install_translator
+from src.utils.fonts import apply_font
 
 sys.excepthook = exception_hook
 
 app = QApplication(sys.argv)
 
-logger = get_logger("Main")
+apply_font(app, 12)
+
+install_translator(app)
 
 if __name__ == "__main__":
-
-    install_translator(app)
+    logger = get_logger("Main")
+    
 
     logger.info("Rime Launcher 启动。")
 
