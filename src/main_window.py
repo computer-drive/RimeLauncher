@@ -176,6 +176,8 @@ class MainWindow(QMainWindow):
         self.title_label.setFont(font)
         left_layout.addWidget(self.title_label)
 
+        
+
         tool_button = QPushButton(self)
         tool_button.setText("启动")
         right_layout.addWidget(tool_button)
@@ -221,5 +223,8 @@ class MainWindow(QMainWindow):
         self.status_label.setText("就绪")
 
     def new_account(self):
-        show_modal(self, CreateAccountDialog())
+        # dialog = 
+        # dialog.setModal(True)
+        # dialog.exec()
+        show_modal(self, CreateAccountDialog(self))
 

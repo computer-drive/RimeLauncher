@@ -47,6 +47,8 @@ def show_modal(parent: QWidget, dialog: QDialog):
         mask.show()
         mask.raise_() # 确保 mask 在 parent其他所有子窗口之上
 
+        # dialog.setModal(True)
+
         try:
             return dialog.exec()
         finally:

@@ -1,24 +1,31 @@
-from typing import override, Any, Literal
+from __future__ import annotations
+from typing import override, Any, Literal, cast
 from dataclasses import dataclass, field
 import secrets
 import threading
 from datetime import datetime, timedelta
+import logging
 
 from PySide6.QtCore import (QObject,
     Signal,
-    QThread,
     QMutexLocker,
     QWaitCondition,
-    QMutex
+    QMutex,
+    QUrl,
 )
+from PySide6.QtGui import QDesktopServices
+from PySide6.QtWidgets import QWidget
 from werkzeug.wrappers import Request, Response
 from werkzeug.serving import make_server, BaseWSGIServer
 from requests import Session
 from pydantic import BaseModel, PrivateAttr, computed_field
+from desktop_notifier import DesktopNotifierSync
 
 from ..database import use_database, Accounts
 from ..utils.logging import get_logger
 from ..config import use_config
+
+from ..qt.thread import TaskThread
 
 #region Pydantic Models
 class DeviceCodeResponse(BaseModel):
@@ -76,6 +83,7 @@ class MCTokenResponse(BaseModel):
 class MCProfileResponse(BaseModel):
     id: str
     name: str
+
 #endregion
 
 #region #! 一些常量
@@ -114,6 +122,7 @@ def get_ms_token(session: Session, client_id: str, code: str, redirect_uri: str)
         "Content-Type": "application/x-www-form-urlencoded"
     })
 
+
     response.raise_for_status()
 
     model = MSTokenResponse(**response.json())
@@ -136,32 +145,103 @@ def refresh_ms_token(session: Session, old_ms_refresh_token: str, app_id: str, )
     return model.refresh_token, model.access_token, model.expires_at
 
 def refresh_mc_token(session: Session, ms_access_token: str):
+    '''刷新minecraft账户的access_token'''
     # 获取xbox令牌
+    xbox_res = session.post(GET_XBOX_TOKEN,  json={
+        "Properties": {
+            "AuthMethod": "RPS",
+            "SiteName": "user.auth.xboxlive.com",
+            "RpsTicket": f"d={ms_access_token}"     
+        },
+        "RelyingParty": "http://auth.xboxlive.com",
+        "TokenType": "JWT"
+    }, headers={
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+    })
+
+    xbox_res.raise_for_status()
+
+    xbox_token = XboxTokenResponse(**xbox_res.json())
+
+    # 获取xsts令牌
+    xsts_res = session.post(GET_XSTS_TOKEN, headers={
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+    }, json={
+        "Properties": {
+            "SandboxId": "RETAIL",
+            "UserTokens": [ xbox_token.Token ]
+        },
+        "RelyingParty": "rp://api.minecraftservices.com/",   
+        "TokenType": "JWT"
+    })
+
+    if xsts_res.status_code != 200:
+        # XSTS的非200响应需要解析成友好提示
+
+        error_result = XboxErrorResponse(**xsts_res.json())
+
+        message: str
+
+        match error_result.XErr:
+            case 2148916227:
+                message = "Xbox 账户被封禁。"
+
+            case 2148916233:
+                message = "你的 Microsoft 账户没有 Xbox 账户。"
+
+            case 2148916235:
+                message = "你所在的国家或地区不支持 Xbox Live 服务。"
+
+            case 2148916236:
+                message = "在韩国地区，你需要先完成成人验证。"
+
+            case 2148916237:
+                message = "在韩国地区，你需要先完成成人验证。"
+
+            case _:
+                message = f"未知错误。{error_result.Message}"
+
+        return False, message
+
+    else:
+        xsts_result = XboxTokenResponse(**xsts_res.json())
+
+    # 获取minecraft令牌
+    mc_res =  session.post(GET_MC_ACCESS_TOKEN, json={
+            "identityToken": f"XBL3.0 x={xsts_result.DisplayClaims.xui[0].uhs};{xsts_result.Token}" 
+        }, headers={"Content-Type": "application/json",
+                    "Accept": "application/json"
+                    }
+        )
+    mc_res.raise_for_status()
+
+    mc_token = MCTokenResponse(**mc_res.json())
+
+    return True, (mc_token.username, mc_token.access_token, mc_token.expires_at)
+
     
-    def get_xbox_token():
-        response = session.post(GET_XBOX_TOKEN,  json={
-            "Properties": {
-                "AuthMethod": "RPS",
-                "SiteName": "user.auth.xboxlive.com",
-                "RpsTicket": f"d={ms_access_token}"     
-            },
-            "RelyingParty": "http://auth.xboxlive.com",
-            "TokenType": "JWT"
-        }, headers={
-            "Content-Type": "application/json",
-            "Accept": "application/json"
-        })
-
-        response.raise_for_status()
+def get_profile(session: Session, mc_token: str):
+    '''获取minecraft账户信息'''
+    response = session.get(GET_MC_PROFILE, headers={
+        "Authorization": f"Bearer {mc_token}"
+    })
 
 
-        return XboxTokenResponse(**response.json())
+    if response.status_code == 401:
+        return False, None
 
-        
+    response.raise_for_status()
 
-    
+    model = MCProfileResponse(**response.json())
 
-class _LoginWorker(QThread):
+    return True, model
+
+
+class _LoginWorker(TaskThread):
+
+    #region
     @dataclass
     class Progress:
         message: str
@@ -180,11 +260,9 @@ class _LoginWorker(QThread):
     _server_port = 0
     _server: BaseWSGIServer | None = None
 
-    _ui_request_stop = False
+    #endregion
 
-    def _server_worker(self,
-        validation_text: str,
-    ):
+    def _server_worker(self, validation_text: str):
 
         @Request.application
         def _app(request: Request):
@@ -226,21 +304,30 @@ class _LoginWorker(QThread):
 
         self._server = make_server("127.0.0.1", 0, _app) # 0 让操作系统分配一个
 
+        logging.getLogger('werkzeug').disabled = True
+
         with QMutexLocker(self._mutex):
             self._server_port = self._server.server_port
         self._wait_condition.wakeAll()
 
         self._server.serve_forever()
 
-    def request_stop(self):
+    @override
+    def requestInterruption(self):
         '''UI请求停止登录'''
+        
         with QMutexLocker(self._mutex):
-            self._ui_request_stop = True
+            super().requestInterruption()
+
         self._wait_condition.wakeAll()
 
+    @override
+    def _cancel(self):
+        logger = get_logger("Accounts-Login")
+        logger.info("登录已被用户取消。")
 
     @override 
-    def run(self):
+    def _run(self):
         config = use_config()
         logger = get_logger("Accounts-Login")
 
@@ -250,54 +337,68 @@ class _LoginWorker(QThread):
         redirect_uri = config.accounts.override.ms_redirect_uri or REDIRECT_URI
 
         # 1、启动服务器
+        validation_text = secrets.token_hex(16)
+
+
         server_thread = threading.Thread(
             target=self._server_worker,
             name="Accounts-Login-ServerWorker",
+            args=(validation_text,),
             daemon=True
         )
         server_thread.start()
 
         # 2、等待服务器启动完成
         with QMutexLocker(self._mutex):
-            while not self._server_port and not self._ui_request_stop:
+            while not self._server_port and not self.isInterruptionRequested():
                 self._wait_condition.wait(self._mutex)
 
-            if self._ui_request_stop:
+            if self.isInterruptionRequested():
                 # 关闭服务器
                 if self._server:
                     self._server.shutdown()
 
+
                 # 通知UI登录已取消
                 self.update.emit(self.Progress("Canceled"))
+                yield
                 return
             
             # 服务器启动完成，self._server_port 已被设置
 
 
         # 2、生成登录url
-        validation_text = secrets.token_hex(16)
+        login_url = f'''{LOGIN_URL}?client_id={app_id}
+&response_type=code
+&redirect_uri=http://localhost:{self._server_port}/{redirect_uri}
+&scope=XboxLive.signin%20XboxLive.offline_access
+&state={validation_text}'''
 
         self.update.emit(
             self.Progress(
                 "LoginUrl",
                 data={
-                    "url": f'''{LOGIN_URL}?client_id={app_id}
-&response_type=code
-&redirect_uri=http://127.0.0.1:{self._server_port}/{redirect_uri}
-&scope=XboxLive.signin%20XboxLive.offline_access
-&state={validation_text}'''
+                    "url": login_url
                 }
             )
         )
 
+        QDesktopServices.openUrl(QUrl(login_url))
+
+
         # 3、等待登录成功被唤醒
         with QMutexLocker(self._mutex):
-            while not self._login_done and not self._ui_request_stop:
+            # 持续等待登录成功被唤醒或UI请求停止
+            while not self._login_done and not self.isInterruptionRequested():
                 self._wait_condition.wait(self._mutex)
             
+            
             try:
-                if self._ui_request_stop:
+                # 判断是否UI请求停止登录
+                if self.isInterruptionRequested():
+
                     self.update.emit(self.Progress("Canceled"))
+                    yield
                     return
                 
                 # 此时，self._login_done 已被设置为 True
@@ -306,38 +407,162 @@ class _LoginWorker(QThread):
                 if self._server:
                     self._server.shutdown()
 
+        # 登录结果判断
+        DesktopNotifierSync("Rime Launcher").send(
+            title="登录已完成",
+            message=f"现在可以回到Rime Launcher了。"
+            
+        )
+
         if self._login_is_error == 1:
             # 登录失败
+            logger.error(f"登录失败，{self._login_error}。")
+
             self.update.emit(self.Progress(
-                "Error", {
+                "Error-MS", {
                     "error": self._login_error
                 }
             ))
             return
 
         elif self._login_is_error == 2:
+            logger.error("登录失败（CSRF）")
+
             # 登录失败（CSRF）
             self.update.emit(self.Progress(
                 "Error-CSRF"
             ))
             return
 
-        # 登录成功
+        else:
+
+            self.update.emit(self.Progress(
+                "LoggedIn"
+            ))
+
+        # 4、根据code获取access_token, refresh_token, expires_at
+        session = Session()
+
+        try:
+            logger.info("正在登录到Microsoft账户...")
+
+            # 获取mstoken
+            ms_refresh_token, ms_access_token, expires_at = get_ms_token(
+                session,
+                app_id,
+                self._login_code,
+                f"http://localhost:{self._server_port}/{redirect_uri}"
+            )
+
+            yield # 检查点，UI请求停止登录时，在产出时检查
+
+            
+            logger.info("正在登录到Minecraft账户...")
+
+            # 获取mctoken
+            result, data = refresh_mc_token(session, ms_access_token)
+
+            yield # 检查点，UI请求停止登录时，在产出时检查
+
+            if result == False:
+                logger.error(f"登录失败，{data}。")
+                self.update.emit(self.Progress(
+                    "Error", {
+                        "error": data
+                    }
+                ))
+                return
+
+            else:
+                _, mc_access_token, mc_expires_at = data
+
+            # 获取profile
+            logger.info("正在获取Minecraft账户信息...")
+    
+            result, profile = get_profile(session, mc_access_token)
+
+            yield # 检查点，UI请求停止登录时，在产出时检查
+
+            if result == False:
+                logger.error(f"登录失败，该账户没有购买Minecraft。")
+                self.update.emit(self.Progress(
+                    "Error", {
+                        "error": "该账户没有购买Minecraft。"
+                    }
+                ))
+                return
+            else:
+                profile = cast(MCProfileResponse, profile)
+
+                logger.info(f"用户名：{profile.name}")
+            
 
         
+        except Exception as e:
+            logger.error(f"登录失败，{e}。")
+            logger.exception(e)
+
+            self.update.emit(self.Progress(
+                "Error", {
+                    "error": str(e)
+                }
+            ))
+            return
+
+        try:
+
+            logger.info("正在写入数据库记录...")
+
+            yield # 检查点，UI请求停止登录时，在产出时检查
+
+            with self.acquire_lock("创建新账户"):
+                try:
+                    with use_database().atomic():
+                        acc = Accounts(
+                            kind="microsoft",
+                            name=profile.name,
+                            uuid=profile.id,
+                            ms_refresh_token=ms_refresh_token,
+                            ms_access_token=ms_access_token,
+                            ms_expires_at=expires_at,
+                            mc_access_token=mc_access_token,
+                            mc_expires_at=mc_expires_at,
+                        )
+                        acc.save()
+                except Exception as e:
+                    logger.error(f"写入数据库记录失败，{e}。")
+                    logger.exception(e)
+                    self.update.emit(self.Progress(
+                        "Error", {
+                            "error": str(e)
+                        }
+                    ))
+                    return
+
+                else:
+                    logger.info("创建账户成功！")
+                
+
+            self.update.emit(self.Progress("Success", {
+                "username": profile.name,
+            }))
+        except self.Canceled:
+            self.update.emit(self.Progress("Error", {
+                "error": "用户取消了获取锁的操作。"
+            }))
+
+        except self.FailedToGetLock as e:
+            self.update.emit(self.Progress("Error", {
+                "error": f"未能获取到锁：{e.origin}"
+            }))
             
 
 
-
         
-    
-
-
-
-
         
 
 class AccountsService(QObject):
+    login_ms = _LoginWorker
     
     @classmethod
     def get_all(cls):
@@ -345,5 +570,4 @@ class AccountsService(QObject):
 
         return list(Accounts.select())
 
-    def login_ms(self):
-        ''''''
+    

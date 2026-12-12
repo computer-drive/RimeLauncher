@@ -18,6 +18,13 @@ class Paths:
     @property
     def lock(self):
         return self.data / "rime.lock" # 排它锁文件
+
+    @property
+    def lock_description(self):
+        return self.data / "lock_description.json"
+
+
+
     
     @property
     def config(self):

@@ -12,6 +12,12 @@ sys.excepthook = exception_hook
 
 app = QApplication(sys.argv)
 
+app.setStyleSheet('''
+QMainWindow, QDialog {
+    background-color: #ffffff;
+}
+''')
+
 apply_font(app, 12)
 
 install_translator(app)
