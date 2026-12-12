@@ -9,7 +9,8 @@ from PySide6.QtCore import Signal
 
 from ...utils.modal import show_modal
 from ...qt.spinner import Spinner
-from ...services import Accounts
+lazy from ...services import Accounts
+
 
 
 

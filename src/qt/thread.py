@@ -17,8 +17,8 @@ from PySide6.QtWidgets import (QDialog,
 from PySide6.QtSvgWidgets import QSvgWidget
 from PySide6.QtCore import QThread, Signal, SignalInstance
 from PySide6.QtGui import QCloseEvent
-from portalocker import Lock
-from portalocker import exceptions as lock_exc
+lazy from portalocker import Lock
+lazy from portalocker import exceptions as lock_exc
 
 from ..utils.paths import paths
 from ..utils.icons import LOCK_CLOCK

@@ -15,17 +15,18 @@ from PySide6.QtCore import (QObject,
 )
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import QWidget
-from werkzeug.wrappers import Request, Response
-from werkzeug.serving import make_server, BaseWSGIServer
-from requests import Session
-from pydantic import BaseModel, PrivateAttr, computed_field
-from desktop_notifier import DesktopNotifierSync
+
+lazy from werkzeug.wrappers import Request, Response
+lazy from werkzeug.serving import make_server, BaseWSGIServer
+lazy from requests import Session
+lazy from pydantic import BaseModel, PrivateAttr, computed_field
+lazy from desktop_notifier import DesktopNotifierSync
 
 from ..database import use_database, Accounts
 from ..utils.logging import get_logger
-from ..config import use_config
+lazy from ..config import use_config
 
-from ..qt.thread import TaskThread
+lazy from ..qt.thread import TaskThread
 
 #region Pydantic Models
 class DeviceCodeResponse(BaseModel):

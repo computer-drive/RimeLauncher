@@ -1,25 +1,35 @@
 from datetime import datetime
-import getpass
-from typing import override
+lazy import getpass
 
-from PySide6.QtWidgets import ( QPushButton, QHBoxLayout,
-    QMenu,  QVBoxLayout, QLabel, QWidget, QMainWindow,
-     QStatusBar, QProgressBar, 
+from PySide6.QtWidgets import ( 
+    QPushButton,
+    QHBoxLayout,
+    QMenu,  
+    QVBoxLayout, 
+    QLabel, 
+    QWidget, 
+    QMainWindow,
+    QStatusBar
 )
 from PySide6.QtGui import QAction, QKeySequence, QActionGroup, QFont, QShowEvent
 from PySide6.QtCore import  Qt, Signal
 
-from .services import Accounts
-from .gui.accounts import CreateAccountDialog
+
+lazy from .services import Accounts
+lazy from .gui.accounts import CreateAccountDialog
 from .utils.modal import show_modal
+from .qt.spinner import Spinner
+
 
 class MainWindow(QMainWindow):
     status_label: QLabel
     menu_account_group: QActionGroup
     title_label: QLabel
     accounts_menu: QMenu
+    status_spinner: Spinner
 
     loaded = Signal()
+
 
     def __init__(self):
         super().__init__()
@@ -37,12 +47,9 @@ class MainWindow(QMainWindow):
 
         self.loaded.connect(self.on_show)
 
-    @override
     def showEvent(self, event: QShowEvent):
         super().showEvent(event)
-
         self.loaded.emit()
-
 
     def create_menu(self):
         menubar = self.menuBar()
@@ -141,9 +148,10 @@ class MainWindow(QMainWindow):
         self.status_label = QLabel("就绪")
         status.addWidget(self.status_label)
 
-        self.status_progress = QProgressBar(self)
-        self.status_progress.setRange(0, 0)
-        status.addPermanentWidget(self.status_progress)
+        self.status_spinner = Spinner(self, size=24)
+        self.status_spinner.start()
+        self.status_spinner.setVisible(False)
+        status.addPermanentWidget(self.status_spinner)
 
     def init_ui(self):
         # region 基础布局
@@ -185,7 +193,7 @@ class MainWindow(QMainWindow):
 
     def on_show(self):
         self.status_label.setText("正在加载")
-
+        self.status_spinner.setVisible(True)
         #region 更新标题
 
         now = datetime.now()
@@ -215,16 +223,16 @@ class MainWindow(QMainWindow):
             action = self.menu_account_group.addAction(account.name)
             action.setCheckable(True)
             action.setChecked(i == 0)
+            action
             self.accounts_menu.addAction(action)
 
         #endregion
 
-        self.status_progress.setVisible(False)
+        self.status_spinner.setVisible(False)
         self.status_label.setText("就绪")
 
     def new_account(self):
-        # dialog = 
-        # dialog.setModal(True)
-        # dialog.exec()
         show_modal(self, CreateAccountDialog(self))
+
+
 
