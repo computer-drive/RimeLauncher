@@ -1,6 +1,6 @@
 from typing import Any
 from logging.handlers import QueueHandler, QueueListener, RotatingFileHandler
-from logging import getLogger, Formatter, StreamHandler, INFO
+from logging import getLogger, Formatter, StreamHandler, INFO, DEBUG
 import queue
 import atexit
 
@@ -18,7 +18,7 @@ listener.start()
 formatter = Formatter("[%(asctime)s/%(name)s] %(levelname)s %(message)s")
 file_handler.setFormatter(formatter)
 
-level = INFO
+level = DEBUG
 
 def get_logger(name: str = "Main"):
     logger = getLogger(name)
