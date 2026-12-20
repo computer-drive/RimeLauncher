@@ -47,6 +47,7 @@ class Files(BaseModel):
     created_at = DateTimeField(default=datetime.now)
 
 
+
 class MCAssetsIndex(BaseModel):
     '''MC资源文件的索引'''
     class Meta:
@@ -198,31 +199,36 @@ class Instances(BaseModel):
     class Meta:
         table_name = "instances"
 
+        constraints = [
+            Check("status in ('available', 'installing')"),
+            Check('status = "installing" OR "client_file_id" IS NOT NULL'),
+            Check('status = "installing" OR "logging_config_id" IS NOT NULL'),
+
+
+        ]
+
     name = CharField(primary_key=True)
 
     version = ForeignKeyField(MCVersions, backref="+")
 
-    client_file = ForeignKeyField(Files, backref="+")
+    client_file = ForeignKeyField(Files, backref="+", null=True)
 
-    logging_config = ForeignKeyField(Files, backref="+") # 日志配置文件
+    logging_config = ForeignKeyField(Files, backref="+", null=True) # 日志配置文件
 
     default_account = ForeignKeyField(Accounts, backref="+", null=True, on_delete='SET NULL')
 
     default_java = ForeignKeyField(Java, backref="+", null=True, on_delete='SET NULL')
 
-    
-
     startup_count = IntegerField(default=0) # 启动次数
 
-
-
+    status = CharField() # 实例状态
 
 
 class AssetsReference(BaseModel):
     class Meta:
         table_name = "assets_reference"
         indexes = (
-            (('instance', 'asset_file'), True),  # 同一个版本，应该只出现一个资源文件的引用
+            (('instance', 'asset'), True),  # 同一个版本，应该只出现一个资源文件的引用
         )
 
     id =  AutoField()
@@ -233,20 +239,58 @@ class AssetsReference(BaseModel):
 
     instance = ForeignKeyField(Instances, backref="+")
 
+class NativePackages(BaseModel):
+    class Meta:
+        table_name = "native_packages"
+        
+        indexes = (
+            (('jar_hash', 'exclude'), True),
+        )
+
+    id = AutoField()
+
+    name = CharField()
+
+    jar_hash = CharField()
+
+    exclude = JSONField()
+
+    created_at = DateTimeField()
+
+class NativePackageFiles(BaseModel):
+    class Meta:
+        table_name = "native_package_files"
+
+        indexes = (
+            (("package", "relative_path"), True),
+        )
 
 
+    id = AutoField()
+    package = ForeignKeyField(NativePackages, backref="+")
+    relative_path = CharField() # jar文件中的路径
+    file = ForeignKeyField(Files, backref="+")
+    
 class LibrariesReference(BaseModel):
     class Meta:
         table_name = "libraries_reference"
         indexes = (
-            (('instance', 'library_file'), True),  # 同一个版本，应该只出现一个支持库的引用
+            (('instance', 'library'), True),  # 同一个版本，应该只出现一个支持库的引用
         )
+
+        constraints = [
+            Check(
+                '(library_file_id IS NOT NULL AND native_package_id IS NULL) OR'
+                '(library_file_id IS NULL AND native_package_id IS NOT NULL)'
+            ) # 支持库文件和本地包只能选择一个
+        ]
 
     id =  AutoField()
 
     library = ForeignKeyField(MCLibraries, backref="+")
 
-    library_file = ForeignKeyField(Files, backref="+")
+    library_file = ForeignKeyField(Files, backref="+", null=True)
+    native_package = ForeignKeyField(NativePackages, backref="+", null=True)
 
     instance = ForeignKeyField(Instances, backref="+")
 
@@ -262,23 +306,13 @@ ALL = [
     MCArguments,
     MCAssetsObjects,
     Java,
+    MCAssetsIndex,
+    NativePackages,
+    NativePackageFiles,
 ]
 
 
-__all__ = [
-    "Accounts",
-    "MCVersions",
-    "Instances", 
-    "MCAssetsObjects",
-    "AssetsReference",
-    "LibrariesReference",
-    "Files",
-    "MCLibraries",
-    "MCArguments",
-    "MCAssetsObjects",
-    "Java",
-    "ALL"
-]
+
 
 
 
