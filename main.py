@@ -16,6 +16,28 @@ app.setStyleSheet('''
 QMainWindow, QDialog {
     background-color: #ffffff;
 }
+
+QScrollBar:vertical {
+    background: #fff;
+    width: 8px;
+    margin: 0;
+}
+QScrollBar::handle:vertical {
+    background: #c0c0c0;
+    border-radius: 4px;
+    min-height: 24px;
+}
+QScrollBar::handle:vertical:hover {
+    background: #a0a0a0;
+}
+QScrollBar::add-line:vertical,
+QScrollBar::sub-line:vertical {
+    height: 0;                 /* 隐藏上下箭头按钮 */
+}
+QScrollArea {
+    background-color: transparent;
+}
+
 ''')
 
 apply_font(app, 12)

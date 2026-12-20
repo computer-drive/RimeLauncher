@@ -17,6 +17,7 @@ from PySide6.QtCore import  Qt, Signal
 
 lazy from .services import Accounts
 lazy from .gui.accounts import CreateAccountDialog
+lazy from .gui.instances.create import CreateInstanceDialog
 from .utils.modal import show_modal
 from .qt.spinner import Spinner
 
@@ -60,6 +61,7 @@ class MainWindow(QMainWindow):
         instance_install_action = QAction("安装(&I)", self)
         instance_install_action.setShortcut(QKeySequence.fromString("Ctrl+N"))
         instance_install_action.setStatusTip("安装新实例")
+        instance_install_action.triggered.connect(self.new_instance)
         instance_menu.addAction(instance_install_action)
 
         instance_open_action = QAction("导入(&O)", self)
@@ -223,7 +225,6 @@ class MainWindow(QMainWindow):
             action = self.menu_account_group.addAction(account.name)
             action.setCheckable(True)
             action.setChecked(i == 0)
-            action
             self.accounts_menu.addAction(action)
 
         #endregion
@@ -233,6 +234,9 @@ class MainWindow(QMainWindow):
 
     def new_account(self):
         show_modal(self, CreateAccountDialog(self))
+    
+    def new_instance(self):
+        show_modal(self, CreateInstanceDialog(self))
 
 
 
