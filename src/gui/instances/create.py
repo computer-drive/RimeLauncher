@@ -1,3 +1,4 @@
+#region
 from __future__ import annotations
 from typing import override, Literal
 from dataclasses import dataclass
@@ -16,7 +17,9 @@ from PySide6.QtWidgets import (
     QScrollArea,
     QStackedWidget,
     QSizePolicy,
-    QToolButton
+    QToolButton,
+    QListWidget,
+    QTabWidget
 )
 from PySide6.QtSvgWidgets import QSvgWidget
 from PySide6.QtCore import (
@@ -29,14 +32,16 @@ from PySide6.QtCore import (
     QTimer,
     QElapsedTimer
 )
-from PySide6.QtGui import QShowEvent, QIcon, QDesktopServices, QMouseEvent
+from PySide6.QtGui import QShowEvent, QIcon, QDesktopServices, QMouseEvent, QColor
 
 from ...qt.spinner import Spinner
+from ...qt.linear_progress import LinearProgressBar
 from ...services.instances import InstanceService
 from ...database import MCVersions
 from ...utils.icons import *
-from ...utils.factory import factory
-
+from ...utils.factory import factory, layout_factory
+from ...utils.format import format_size
+#endregion
 
 #region 选择版本的相关组件
 class VersionWidget(QWidget):
@@ -194,7 +199,7 @@ class VersionListWidget(QStackedWidget):
         loading_layout.setAlignment(Qt.AlignmentFlag.AlignCenter)
         loading_widget.setLayout(loading_layout)
         
-        self.spinner = Spinner(self, size=56, )
+        self.spinner = Spinner(self, size=56, thickness=4.48)
         self.spinner.start()
         loading_layout.addWidget(self.spinner, alignment=Qt.AlignmentFlag.AlignCenter)
         
@@ -486,108 +491,467 @@ class ChooseVersionWidget(QWidget):
 
 #endregion
 
-class ConfirmInstallWidget(QWidget):
-    version: MCVersions
-    title_label: QLabel
-    name_edit: QLineEdit
+class InstallWidget(QStackedWidget):
+    version: MCVersions | None
 
+    edit_instance_widget: EditInstanceWidget
+
+    _parent: CreateInstanceDialog
+
+    class EditInstanceWidget(QWidget):
+        title_label: QLabel
+        name_edit: QLineEdit
+        error_label: QLabel
+        
+        _parent: InstallWidget
+        _parent_dialog: CreateInstanceDialog
+
+        instance_dir: str | None
+
+        def __init__(self, parent: InstallWidget, dialog: CreateInstanceDialog):
+            super().__init__(parent)
+
+            self.instance_dir = None
+
+            self._parent = parent
+            self._parent_dialog = dialog
+
+            self.init_ui()
+
+        def init_ui(self):
+            layout = QVBoxLayout(self)
+            self.setLayout(layout)
+
+            self.title_label = factory(
+                QLabel("安装新实例：", self),
+                lambda x: x.setStyleSheet('font-size: 20pt; font-weight: bold;'),
+            )
+            layout.addWidget(self.title_label)
+
+            self.name_edit =factory(
+                 QLineEdit(self),
+                 lambda x: x.setPlaceholderText("例如：1.20.1"),
+                 lambda x: x.returnPressed.connect(self.on_confirm),
+            )
+            self.error_label = factory(
+                QLabel(self),
+                lambda x: x.setVisible(False),
+                lambda x: x.setStyleSheet('color: red; font-size: 8pt;')
+            )
+
+            layout.addLayout(layout_factory(
+                QHBoxLayout(),
+                QLabel("实例名称："),
+                lambda x: x.addLayout(layout_factory(
+                    QVBoxLayout(),
+                    self.name_edit,
+                    self.error_label,
+                ))
+            ))
+
+            layout.addStretch(1)
+
+            layout.addLayout(layout_factory(
+                QHBoxLayout(),
+                lambda x: x.setAlignment(Qt.AlignmentFlag.AlignRight),
+                factory(
+                    back_button := QPushButton("上一步"),
+                    lambda x: x.clicked.connect(lambda:
+                        self._parent_dialog.stack_widget.setCurrentIndex(0)
+                    )
+                ),
+                factory(
+                    next_button := QPushButton("下一步"),
+                    lambda x: x.clicked.connect(self.on_confirm),
+                    lambda x: x.setDefault(True),
+
+                ),
+                factory(
+                    cancel_button := QPushButton("取消"),
+                    lambda x: x.clicked.connect(lambda: self._parent_dialog.close())
+                )
+            ))
+            self.back_button = back_button
+            self.next_button = next_button
+            self.cancel_button = cancel_button
+
+        def on_confirm(self):
+            self.name_edit.setEnabled(False)
+            self.error_label.setVisible(False)
+            self.next_button.setEnabled(False)
+            self.cancel_button.setEnabled(False)
+            self.back_button.setEnabled(False)
+
+            instance_name = self.name_edit.text()
+
+
+            if self._parent.version is None:
+                raise ValueError("版本不能为空")
+
+            worker = factory(
+                InstanceService.prepare_install_instance(
+                    self, self._parent.version, instance_name
+                ),
+                lambda x: x.finished.connect(self._on_finished)
+            )
+            worker.start()
+        
+        def _on_finished(self, result: InstanceService.prepare_install_instance.Result):
+            self.name_edit.setEnabled(True)
+            self.next_button.setEnabled(True)
+            self.cancel_button.setEnabled(True)
+            self.back_button.setEnabled(True)
+
+            if result.status == "success":
+                self.instance_dir = result.dir_name
+                self._parent.setCurrentIndex(1)
+            else:
+                self.error_label.setVisible(True)
+
+                match result.error:
+                    case "disk":
+                        self.error_label.setText(f"磁盘空间不足。（需要{format_size(result.download_size)}，当前可用{format_size(result.disk_size)}）")
+                    case "dir_exist":
+                        self.error_label.setText("实例目录已存在，请换一个名字。")
+                    case "name_exist":
+                        self.error_label.setText("实例名称已存在，请换一个名字。")
+                    case "name_empty":
+                        self.error_label.setText("实例名称不能为空。")
+                    case None:
+                        self.error_label.setVisible(False)
+
+    class InstallInstanceWidget(QWidget):
+        _parent: InstallWidget
+        
+        version: MCVersions | None
+        instance_name: str | None
+
+        download_progress: LinearProgressBar 
+        download_info_label: QLabel
+        download_speed_label: QLabel
+        ref_progress: LinearProgressBar
+        ref_label: QLabel
+        log_list_view: QListWidget
+        error_list_view: QListWidget
+        status_label: QLabel
+        worker: InstanceService.install_instance | None
+
+        downloaded_size: int
+        total_size: int
+
+        built_ref_size: int
+        total_ref_size: int
+
+
+        def __init__(self, parent: InstallWidget):
+            super().__init__(parent)
+
+            self._parent = parent
+            
+            self.version = None
+            self.instance_name = None
+            self.downloaded_size = 0
+            self.total_size = 0
+            self.built_ref_size = 0
+            self.total_ref_size = 0
+
+            self.worker = None
+
+            self.init_ui()
+
+            self._parent._parent.request_close.connect(self.on_close)
+        
+        def init_ui(self):
+            layout = QVBoxLayout(self)
+            layout.setAlignment(Qt.AlignmentFlag.AlignTop)
+            self.setLayout(layout)
+
+            layout.addWidget(factory(
+                title_label := QLabel("安装实例"),
+                lambda x: x.setStyleSheet('font-size: 20pt; font-weight: bold;')
+            ))
+            self.title_label = title_label
+
+            layout.addStretch(1)
+
+            self.download_progress = LinearProgressBar(
+                self,
+                variant = "m2",
+                progress = None,
+                round_cap = True,
+                thickness = 6,
+                # track_color = QColor(Qt.GlobalColor.transparent),
+            )
+            self.download_info_label = factory(
+                QLabel("下载文件：N/A", self),
+            )
+            self.download_speed_label = factory(
+                QLabel("N/A", self),
+            )
+                                    
+            self.ref_progress = LinearProgressBar(self,
+                variant = "m2",
+                progress = None,
+                round_cap = True,
+                thickness = 6,
+                # track_color = QColor(Qt.GlobalColor.transparent),
+            )
+            self.ref_label = factory(
+                QLabel("构建引用：N/A", self),
+                # lambda x: x.setStyleSheet("font-size: 9pt;")
+            )
+
+            self.finish_label = factory(
+                QLabel("信息"),
+                lambda x: x.setWordWrap(True)
+            )
+
+            self.stack = factory(
+                QStackedWidget(),
+                lambda x: x.addWidget(factory(
+                    QWidget(),
+                    lambda x: x.setLayout(layout_factory(
+                        QVBoxLayout(),
+                        layout_factory(
+                            QHBoxLayout(),
+                            lambda x: x.setContentsMargins(0, 0, 0 ,0),
+                            lambda x: x.setSpacing(0),
+                            lambda x: x.addStretch(1),
+                            lambda x: x.addLayout(layout_factory(
+                                QVBoxLayout(),
+                                self.download_progress,
+                                layout_factory(
+                                    QHBoxLayout(), 
+                                    self.download_info_label,
+                                    lambda x: x.addStretch(1),
+                                    self.download_speed_label,  
+                                )
+                            ), stretch = 3),
+                            lambda x: x.addStretch(1)
+                        ),
+                        lambda x: x.addSpacing(20),
+                        layout_factory(
+                            QHBoxLayout(),
+                            lambda x: x.setContentsMargins(0, 0, 0 ,0),
+                            lambda x: x.setSpacing(0),
+                            lambda x: x.addStretch(1),
+                            lambda x: x.addLayout(layout_factory(
+                                QVBoxLayout(),
+                                lambda x: x.setAlignment(Qt.AlignmentFlag.AlignTop),
+                                self.ref_progress,
+                                lambda x: x.addStretch(1),
+                                self.ref_label,
+                            ), stretch = 3),
+                            lambda x: x.addStretch(1),
+                        ),
+                    ))
+                )),
+                lambda x: x.addWidget(factory(
+                    QWidget(),
+                    lambda y: y.setLayout(layout_factory(
+                        QVBoxLayout(),
+                        lambda z: z.setAlignment(Qt.AlignmentFlag.AlignTop),
+                        self.finish_label,
+                        lambda a: a.addWidget(factory(
+                            QPushButton("确定"),
+                            lambda x: x.clicked.connect(self._parent._parent.close)
+                        ), alignment=Qt.AlignmentFlag.AlignRight)
+                    ))
+                ))
+            )
+            
+            layout.addWidget(self.stack)
+
+            layout.addStretch(1)
+
+            self.log_list_view = factory(
+                QListWidget(self),
+                lambda x: x.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff),
+                lambda x: x.setWordWrap(True)
+            )
+            self.error_list_view = factory(
+                QListWidget(self),
+                lambda x: x.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff),
+                lambda x: x.setWordWrap(True)
+            )
+            
+            layout.addWidget(factory(
+                QTabWidget(self),
+                lambda x: x.addTab(factory(
+                    self.log_list_view,
+                ), "日志"),
+                lambda x: x.addTab(factory(
+                    self.error_list_view,
+                ), "错误")
+            ), stretch = 3)
+
+            layout.addLayout(layout_factory(
+                QHBoxLayout(),
+                factory(
+                    spinner :=Spinner(self, size = 32),
+                    lambda x: x.start()
+                ),
+                status_label := QLabel("N/A", self),
+            ))
+            self.status_label = status_label
+            self.spinner = spinner
+
+        @override
+        def showEvent(self, event: QShowEvent):
+            self._parent._parent.allow_close = False
+            
+            self.version = self._parent.version
+            if self.version is None:
+                raise ValueError("版本不能为空")
+
+            if self._parent.edit_instance_widget.instance_dir is None:
+                raise ValueError("实例目录不能为空")
+            
+            self.worker = InstanceService.install_instance(
+                self._parent.edit_instance_widget.name_edit.text(),
+                self._parent.edit_instance_widget.instance_dir,
+                self.version,
+                self
+            )
+
+            self.worker.update.connect(self.on_update)
+            self.worker.start()
+
+
+        def on_update(self, progress: InstanceService.install_instance.Progress):
+
+            if progress.message is not None:
+                self.log_list_view.addItem(progress.message)
+                if self.log_list_view.count() > 100:
+                    self.log_list_view.takeItem(0)
+
+            if progress.description is not None:
+                self.status_label.setText(progress.description)
+
+            #region 更新进度
+            update_progress = False
+            if progress.update_size is not None:
+                self.downloaded_size += progress.update_size
+                update_progress = True
+            
+            if progress.total_size is not None:
+                self.total_size = progress.total_size
+                update_progress = True
+
+            if progress.update_ref_count is not None:
+                self.built_ref_size += progress.update_ref_count
+                update_progress = True
+            
+            if progress.total_ref_count is not None:
+                self.total_ref_size = progress.total_ref_count
+                update_progress = True
+
+            if update_progress:
+                if self.total_size != 0:
+                    self.download_progress.set_progress(
+                        self.downloaded_size / self.total_size
+                    )
+                else:
+                    self.download_progress.set_progress(None)
+                
+                if self.total_ref_size != 0:
+                    self.ref_progress.set_progress(
+                        self.built_ref_size / self.total_ref_size
+                    )
+                else:
+                    self.ref_progress.set_progress(None)
+
+                self.download_info_label.setText(
+                    f"下载文件：{format_size(self.downloaded_size)} / {format_size(self.total_size)}"
+                )
+                
+                self.download_speed_label.setText("TODO")
+
+                self.ref_label.setText(
+                    f"构建引用：{self.built_ref_size}/{self.total_ref_size}"
+                )
+
+            #endregion
+
+            if progress.error:
+                text = ""
+                if progress.error.file:
+                    text += str(progress.error.file.path)
+                
+                match progress.error.state:
+                    case "download":
+                        text += "下载时出错："
+                    case "ref":
+                        text += "引用时出错："
+                    case "other":
+                        text += "出错："
+                
+                text += str(progress.error.error)
+
+            finished = False
+            match progress.status:
+                case "canceled":
+                    self._parent._parent.allow_close = True
+                    self._parent._parent.close()
+                    return
+                
+                case "completed":
+                    finished = True
+
+                    self.title_label.setText("安装完成")
+                    self.finish_label.setText(f"实例{self._parent.edit_instance_widget.name_edit.text()}安装成功。")
+
+                case "failed":
+                    finished = True
+
+                    self.title_label.setText("安装失败")
+                    self.finish_label.setText(f'''实例{self._parent.edit_instance_widget.name_edit.text()}安装失败。
+{f"错误信息：{progress.error.error}\n" if progress.error is not None else ""}已下载的文件未被删除，可前往“磁盘空间”处清理。
+''')
+                case "lock_canceled":
+                    finished = True
+
+                    self.title_label.setText("安装失败")
+                    self.finish_label.setText(f"未能获取锁：用户取消。安装实例需要等待其他操作完成后进行。")
+
+            if finished:
+                self.stack.setCurrentIndex(1)
+
+                self.spinner.setVisible(False)
+                self.status_label.setVisible(False)
+
+        def on_close(self):
+            if self.worker is not None and self.worker.isRunning():
+                self.worker.requestInterruption()
+            else:
+                self._parent._parent.allow_close = True
+                self._parent._parent.close()
+            
+       
     def __init__(self, parent: CreateInstanceDialog):
         super().__init__(parent)
 
         self._parent = parent
-
+        self.version = None
 
         self.init_ui()
 
     def init_ui(self):
-        layout = QVBoxLayout(self)
-        layout.setAlignment(Qt.AlignmentFlag.AlignTop)
-        self.setLayout(layout)
-
-        self.title_label = QLabel(f"安装新实例 —")
-        self.title_label.setStyleSheet('font-size: 20pt; font-weight: bold;')
-        layout.addWidget(self.title_label)
-
-
-        header_layout = QHBoxLayout()
-        layout.addLayout(header_layout)
-        
-        
-        header_layout.addWidget(QLabel("实例名称："))
-
-        v_layout = QVBoxLayout()
-        header_layout.addLayout(v_layout)
-
-        self.name_edit = QLineEdit(self)
-        self.name_edit.textChanged.connect(self.on_changed)
-        v_layout.addWidget(self.name_edit)
-
-        self.error_label = QLabel(self)
-        self.error_label.setVisible(False)
-        self.error_label.setStyleSheet('color: red; font-size: 8pt;')
-        v_layout.addWidget(self.error_label)
-
-        layout.addStretch(1)
-
-        footer_layout = QHBoxLayout()
-        layout.addLayout(footer_layout)
-
-        self.back_button = QPushButton("上一步", self)
-        self.back_button.clicked.connect(self.on_back)
-        footer_layout.addWidget(self.back_button)
-
-        footer_layout.addStretch(1)
-
-        self.confirm_button = QPushButton("安装", self)
-        self.confirm_button.clicked.connect(self.on_install)
-        footer_layout.addWidget(self.confirm_button)
-
-        self.cancel_button = QPushButton("取消", self)
-        self.cancel_button.clicked.connect(self.on_cancel)
-        footer_layout.addWidget(self.cancel_button)
-
-    def on_cancel(self):
-        self._parent.close()
-
-    def on_back(self):
-        self._parent.stack_widget.setCurrentIndex(0)
-
-    def _set_error_status(self, error_text: str, is_error: bool):
-        self.error_label.setText(error_text)
-        self.error_label.setVisible(is_error)
-        self.confirm_button.setEnabled(not is_error)
+        self.edit_instance_widget = self.EditInstanceWidget(self, self._parent)
+        self.install_instance_widget = self.InstallInstanceWidget(self)
 
         
-    def on_changed(self):
-        if self.name_edit.text() == "":
-            self._set_error_status("实例名称不能为空。", True)
-            return
-        
-        worker = InstanceService.get_instance(self.name_edit.text(), self)
-        
-        def on_finished(instance: object):
-            if instance is not None:
-                self._set_error_status("实例名称已存在。", True)
-            else:
-                self._set_error_status("", False)
+        self.addWidget(self.edit_instance_widget)
+        self.addWidget(self.install_instance_widget)
 
-        worker.finished.connect(on_finished)
-        worker.start()
-
-    def on_install(self):
-        self._parent.set_instance_name(self.name_edit.text())
-        
     @override
     def showEvent(self, event: QShowEvent):
-        if self._parent.current_version is not None:
-            self.version = self._parent.current_version
-            self.title_label.setText(f"安装新实例 — {self.version.version}")
+        self.version = self._parent.current_version
 
-            self.name_edit.setText(self.version.version)
+        self.edit_instance_widget.title_label.setText(
+            f"安装新实例：{self.version}"
+        )
 
-        else:
-            raise Exception("当前版本为 None")
-        super().showEvent(event)
 
 
 class CreateInstanceDialog(QDialog):
@@ -597,15 +961,20 @@ class CreateInstanceDialog(QDialog):
     instance_name: str | None
     current_version: MCVersions | None
 
+    allow_close: bool
+    request_close = Signal()
+
     def __init__(self, parent: QWidget | None = None):
         super().__init__(parent)
 
         self.current_version = None
         self.instance_name = None
 
+        self.allow_close = True
+
         self.setWindowTitle("安装新实例")
 
-        self.resize(800,600)
+        self.resize(600, 500)
     
         self.init_ui()
 
@@ -620,7 +989,7 @@ class CreateInstanceDialog(QDialog):
         self.choose_version_widget = ChooseVersionWidget(self)
         self.stack_widget.addWidget(self.choose_version_widget)
 
-        self.confirm_install_widget = ConfirmInstallWidget(self)
+        self.confirm_install_widget = InstallWidget(self)
         self.stack_widget.addWidget(self.confirm_install_widget)
 
     def set_current_version(self, version: MCVersions):
@@ -633,6 +1002,13 @@ class CreateInstanceDialog(QDialog):
         self.instance_name = instance_name
 
         self.stack_widget.setCurrentIndex(2)
+
+    @override
+    def reject(self):
+        self.request_close.emit()
+        if self.allow_close:
+            return super().reject()
+
 
 
 

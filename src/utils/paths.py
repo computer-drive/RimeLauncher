@@ -1,4 +1,5 @@
 from dataclasses import dataclass
+from typing import Callable
 from pathlib import Path
 import re
 
@@ -87,6 +88,7 @@ class Paths:
         replacement: str = "_",
         windows_safe: bool = True,
         fallback: str = "untitled",
+        max_length: int = 255
     ) -> str:
         """
         将任意字符串转换为跨平台安全的文件名。
@@ -102,6 +104,7 @@ class Paths:
             replacement:  非法字符的替换符，默认 "_"
             windows_safe: 是否执行 Windows 相关检查
             fallback:     清洗后为空时的兜底名称
+            max_length:   最大长度，超出将截断。默认 255，-1 表示不限制
 
         Returns:
             一个安全的文件名（不含路径分隔符）
@@ -133,7 +136,8 @@ class Paths:
             if stem.upper() in _WINDOWS_RESERVED:
                 name = f"{replacement}{name}"
 
-        return name or fallback
+        
+        return (name or fallback)[:max_length] if max_length > -1 else name or fallback
 
     def ensure(self):
         '''确保所有路径存在，若不存在则会创建'''
@@ -146,5 +150,38 @@ class Paths:
 
         return self
 
+def sanitize_unique_filename(
+    name: str,
+    checker: Callable[[str], bool],
+    retry: int = -1
+) -> str:
+    '''
+    获取一个唯一的文件名。
+    传入一个文件名和一个检查文件名是否存在的方法。
+    第二个参数的可调用对象传入一个文件名，返回一个布尔值，表示该文件名是否存在。
+    第三个参数为重试次数，-1表示无限重试，直到找到唯一的文件名。
+    '''
+
+    attempt = 0
+    count = 1
+
+    # 先合法化
+    origin_name = Paths.sanitize_filename(name).lower()
+    name = origin_name
+
+    while retry == -1 or attempt < retry:
+        if not checker(name):
+            return name
+            
+        name = Paths.sanitize_filename(f"{origin_name}_{count}").lower()
+
+        attempt += 1
+        count += 1
+        
+    # 如果找到了文件名会直接返回，而不会走到循环结束
+    # 因此，这里只会在重试次数超过最大重试次数时才会走到这里
+    raise ValueError(
+        "未能获取到唯一的文件名，超过重试次数。"
+    )
         
 paths: Paths = Paths.get_paths().ensure()

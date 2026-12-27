@@ -112,8 +112,8 @@ class MCVersions(BaseModel):
                 "   client_files IS NOT NULL AND "
                 "   client_sha1  IS NOT NULL AND "
                 "   client_size  IS NOT NULL AND "
-                "   logging_argument IS NOT NULL AND "
-                "   logging_file IS NOT NULL AND "
+                # "   logging_argument IS NOT NULL AND " # 一些旧版本可能没有日志参数，因此可以为空
+                # "   logging_file IS NOT NULL AND "
                 "   fetched_at   IS NOT NULL) "
                 ")"
             )
@@ -144,6 +144,8 @@ class MCLibraries(BaseModel):
     rules = JSONField(null=True)
 
     is_native = BooleanField(default=False)
+
+    extract_exclude = JSONField(null=True)
 
     order = IntegerField(null=True)
 
@@ -202,12 +204,14 @@ class Instances(BaseModel):
         constraints = [
             Check("status in ('available', 'installing')"),
             Check('status = "installing" OR "client_file_id" IS NOT NULL'),
-            Check('status = "installing" OR "logging_config_id" IS NOT NULL'),
+            # Check('status = "installing" OR "logging_config_id" IS NOT NULL'),
 
 
         ]
 
     name = CharField(primary_key=True)
+
+    dir = CharField(unique=True) # 实例的目录
 
     version = ForeignKeyField(MCVersions, backref="+")
 

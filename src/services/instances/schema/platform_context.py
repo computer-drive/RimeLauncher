@@ -1,28 +1,10 @@
 from typing import Literal, Any
+lazy import platform
 import sys
 import re
-import platform
 import struct
 
-from pydantic import BaseModel, computed_field
-
-
-class VersionIndexManifest(BaseModel):
-
-    class _Version(BaseModel):
-        id: str
-        type: Literal["release", "snapshot", "old_beta", "old_alpha"]
-        url: str
-        releaseTime: str
-        sha1: str
-        complianceLevel: Literal[1, 0]
-
-    versions: list[_Version]
-
-    @computed_field
-    @property
-    def versions_map(self) -> dict[str, _Version]:
-        return {v.id: v for v in self.versions}
+from pydantic import BaseModel
 
 
 class _OSRule(BaseModel):
@@ -64,7 +46,9 @@ class Context:
     platform_name: Literal["windows", "linux", "osx", "unknown"]
     short_version: str 
     full_version: str
-    arch: str
+    arch: Literal["x86", "x86_64"]
+
+    manifest_version: Literal["v1", "v2"] = "v2"
 
     _instance = None
     _is_initialized = False
@@ -103,6 +87,8 @@ class Context:
                 self.full_version   = ""
 
         self.arch = "x86" if struct.calcsize("P") * 8 == 32 else "x86_64"
+
+        
 
 def match_rules(rules: list[Rule], features: dict[str, bool]) -> bool:
     '''判断是否符合规则'''
@@ -155,111 +141,3 @@ def match_rules(rules: list[Rule], features: dict[str, bool]) -> bool:
         
     
     return finally_allow
-
-class VersionManifestV2(BaseModel):
-    '''新版本的MC版本清单格式'''
-
-    #region Arguments 
-    class _Arguments(BaseModel):
-        '''版本清单的参数'''
-
-        class _ArgumentRules(BaseModel):
-            rules: list[Rule]
-            value: str | list[str]
-
-        game: list[str | _ArgumentRules]
-        jvm: list[str | _ArgumentRules]
-
-
-        
-
-    arguments: _Arguments
-    #endregion
-
-    #region AssetIndex
-    class _AssetIndex(BaseModel):
-        id: str
-        sha1: str
-        size: int
-        totalSize: int
-        url: str
-
-    assetIndex: _AssetIndex
-    #endregion
-
-    
-    #region Downloads
-    class _Downloads(BaseModel):
-
-        class _DownloadInfo(BaseModel):
-            sha1: str
-            size: int
-            url: str
-
-        client: _DownloadInfo
-
-    downloads: _Downloads
-    #endregion
-
-    class _JavaVersion(BaseModel):
-        component: str
-        majorVersion: int
-
-    javaVersion: _JavaVersion
-
-    class _Libraries(BaseModel):
-
-        class _LibraryDownload(BaseModel):
-            class _DownloadInfo(BaseModel):
-                path: str
-                sha1: str
-                size: int
-                url: str
-
-            artifact: _DownloadInfo | None
-
-            classifiers: dict[str, _DownloadInfo] | None = None
-
-        downloads: '_LibraryDownload'
-
-        name: str
-
-        rules: list[Rule] | None = None
-
-        natives: dict[str, str] | None = None
-
-    libraries: list[_Libraries]
-
-
-
-    class _Logging(BaseModel):
-
-        class _Client(BaseModel):
-            argument: str
-
-            class _File(BaseModel):
-                id: str
-                sha1: str
-                size: int
-                url: str
-
-            file: _File
-
-            type: str
-
-        client: _Client
-
-    logging: _Logging
-
-    mainClass: str
-
-class AssetsObjects(BaseModel):
-
-    class _Objects(BaseModel):
-        hash: str
-        size: int
-
-    objects: dict[str, _Objects]
-
-    vitural: bool = False
-    map_to_resources: bool = False

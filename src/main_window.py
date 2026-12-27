@@ -236,7 +236,8 @@ class MainWindow(QMainWindow):
         show_modal(self, CreateAccountDialog(self))
     
     def new_instance(self):
-        show_modal(self, CreateInstanceDialog(self))
+        dialog = CreateInstanceDialog(self)
+        dialog.show()   
 
 
 
