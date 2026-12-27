@@ -1,3 +1,4 @@
+from typing import override
 from datetime import datetime
 lazy import getpass
 
@@ -9,15 +10,17 @@ from PySide6.QtWidgets import (
     QLabel, 
     QWidget, 
     QMainWindow,
-    QStatusBar
+    QStatusBar,
+    QMessageBox,
 )
 from PySide6.QtGui import QAction, QKeySequence, QActionGroup, QFont, QShowEvent
-from PySide6.QtCore import  Qt, Signal
+from PySide6.QtCore import  Qt, Signal, Slot
 
 
-lazy from .services import Accounts
+lazy from .services import AccountsService
 lazy from .gui.accounts import CreateAccountDialog
 lazy from .gui.instances.create import CreateInstanceDialog
+from .database import Accounts
 from .utils.modal import show_modal
 from .qt.spinner import Spinner
 
@@ -30,6 +33,8 @@ class MainWindow(QMainWindow):
     status_spinner: Spinner
 
     loaded = Signal()
+
+    accounts: dict[Accounts, QAction]
 
 
     def __init__(self):
@@ -45,9 +50,14 @@ class MainWindow(QMainWindow):
         self.create_menu()
         self.create_status_bar()
 
+        self.accounts = {}
+
+        self.worker = None
+
 
         self.loaded.connect(self.on_show)
 
+    @override
     def showEvent(self, event: QShowEvent):
         super().showEvent(event)
         self.loaded.emit()
@@ -216,16 +226,21 @@ class MainWindow(QMainWindow):
         #endregion
 
         #region 更新账户菜单
-        accounts = Accounts.get_all()
+        accounts, default_account_id = AccountsService.get_all()
 
         if len(accounts) > 0:
             self.accounts_menu.addSeparator()
 
         for i, account in enumerate(accounts):
             action = self.menu_account_group.addAction(account.name)
+
             action.setCheckable(True)
-            action.setChecked(i == 0)
+            action.triggered.connect(self.change_default_account)
+            action.setChecked(account.id == default_account_id)
+
             self.accounts_menu.addAction(action)
+
+            self.accounts[account] = action
 
         #endregion
 
@@ -238,6 +253,48 @@ class MainWindow(QMainWindow):
     def new_instance(self):
         dialog = CreateInstanceDialog(self)
         dialog.show()   
+
+    def change_default_account(self):
+        current_account: Accounts | None = None
+
+        for account, action in self.accounts.items():
+            if action.isChecked():
+                current_account = account
+                break
+
+        if current_account is None:
+            return
+
+        self.status_label.setText("正在切换账户")
+        self.status_spinner.setVisible(True)
+
+        for action in self.accounts.values():
+            action.setEnabled(False)
+
+    
+        self.worker = AccountsService.set_default(current_account, self)
+        self.worker.finished.connect(self.on_change_account_finished)
+        self.worker.start()
+
+    @Slot(str)
+    def on_change_account_finished(self, result: str):
+
+        self.status_label.setText("就绪")
+        self.status_spinner.setVisible(False)
+
+        for action in self.accounts.values():
+            action.setEnabled(True)
+
+        if result != "":
+            QMessageBox.critical(self, "错误", f"切换账户失败：{result}")
+
+        
+
+                
+
+
+
+
 
 
 
