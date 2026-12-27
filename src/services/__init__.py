@@ -1,5 +1,5 @@
-from .accounts import AccountsService as Accounts
+from .accounts import AccountsService as AccountsService
 
 __all__ = [
-    "Accounts",
+    "AccountsService",
 ]

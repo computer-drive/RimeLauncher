@@ -25,7 +25,7 @@ lazy from desktop_notifier import DesktopNotifierSync
 from ..database import use_database, Accounts
 from ..utils.logging import get_logger
 lazy from ..config import use_config
-
+from .settings import SettingsService
 lazy from ..qt.thread import TaskThread
 
 #region Pydantic Models
@@ -559,16 +559,50 @@ class _LoginWorker(TaskThread):
             
 
 
+class SetDefaultAccount(TaskThread):
+    finished = Signal(str)
+
+    def __init__(self, account: Accounts, parent: QWidget):
+        super().__init__(parent)
+
+        self.account = account
+
+    @override
+    def run(self):
+        try:
+            with self.acquire_lock("设置默认账户"):
+                SettingsService.set(
+                    key=SettingsService.SettingKeys.DEFAULT_ACCOUNT,
+                    value=self.account.id,
+                )
+                self.finished.emit("")
+                get_logger("Accounts").info(f"将账户{self.account.name}设置为默认账户。")
+                return
+
+        except self.Canceled:
+            self.finished.emit("未能获取到锁。")
+            return
+        except Exception as e:
+            self.finished.emit(f"设置默认账户失败，{e}。")
+            return
+      
+
+
         
         
 
 class AccountsService(QObject):
     login_ms = _LoginWorker
+
+    set_default = SetDefaultAccount
     
     @classmethod
-    def get_all(cls):
+    def get_all(cls) -> tuple[list[Accounts], int]:
         use_database()
 
-        return list(Accounts.select())
+        return list(Accounts.select()), SettingsService.get(SettingsService.SettingKeys.DEFAULT_ACCOUNT)
+
+    
+
 
     

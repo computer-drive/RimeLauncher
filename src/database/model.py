@@ -298,6 +298,14 @@ class LibrariesReference(BaseModel):
 
     instance = ForeignKeyField(Instances, backref="+")
 
+class Settings(BaseModel):
+    class Meta:
+        table_name = "settings"
+
+    key = CharField(primary_key=True)
+
+    value = JSONField(null=True)
+
 ALL = [
     Accounts,
     MCVersions,
@@ -313,6 +321,7 @@ ALL = [
     MCAssetsIndex,
     NativePackages,
     NativePackageFiles,
+    Settings
 ]
 
 

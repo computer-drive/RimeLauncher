@@ -9,7 +9,7 @@ from PySide6.QtCore import Signal
 
 from ...utils.modal import show_modal
 from ...qt.spinner import Spinner
-lazy from ...services import Accounts
+lazy from ...services import AccountsService
 
 
 
@@ -125,7 +125,7 @@ class LoginMicrosoftAccount(QWidget):
 
 
     def run_worker(self):
-        worker = Accounts.login_ms(self)
+        worker = AccountsService.login_ms(self)
 
         worker.update.connect(self.worker_update)
         self._parent.close_signal.connect(lambda: self.on_close(worker))
