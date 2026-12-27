@@ -21,11 +21,11 @@
 """
 
 from __future__ import annotations
-
+from typing import override
 import math
 
 from PySide6.QtCore import QElapsedTimer, QRectF, QSize, Qt, QTimer
-from PySide6.QtGui import QColor, QPainter, QPalette, QPen
+from PySide6.QtGui import QColor, QPainter, QPalette, QPen, QPaintEvent, QShowEvent, QHideEvent
 from PySide6.QtWidgets import QSizePolicy, QWidget
 
 # --- Compose 里的常量（毫秒 / 度） ----------------------------------------
@@ -107,11 +107,11 @@ class Spinner(QWidget):
         self._clock = QElapsedTimer()
         self._timer = QTimer(self)
         self._timer.setInterval(16)
-        self._timer.setTimerType(Qt.PreciseTimer)
+        self._timer.setTimerType(Qt.TimerType.PreciseTimer)
         self._timer.timeout.connect(self._tick)
 
         self._want_spin = False
-        self.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
+        self.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
 
     # ---------------------------------------------------------------- API
     def start(self) -> None:
@@ -144,15 +144,19 @@ class Spinner(QWidget):
         self.update()
 
     # ------------------------------------------------------------ 几何/绘制
+    @override
     def sizeHint(self) -> QSize:
         return QSize(self._size, self._size)
 
+    @override
     def minimumSizeHint(self) -> QSize:
         return QSize(12, 12)
 
+    @override
     def heightForWidth(self, w: int) -> int:
         return w
 
+    @override
     def hasHeightForWidth(self) -> bool:
         return True
 
@@ -196,7 +200,8 @@ class Spinner(QWidget):
             color.setAlphaF(color.alphaF() * 0.45)
         return color
 
-    def paintEvent(self, event) -> None:                  # noqa: N802
+    @override
+    def paintEvent(self, event: QPaintEvent) -> None:                  # noqa: N802
         side = min(self.width(), self.height())
         if side <= 0:
             return
@@ -241,13 +246,15 @@ class Spinner(QWidget):
         painter.drawArc(rect, int(-start * 16), int(-max(sweep, 0.1) * 16))
         painter.end()
 
-    def showEvent(self, event) -> None:                   # noqa: N802
+    @override
+    def showEvent(self, event: QShowEvent) -> None:                   # noqa: N802
         super().showEvent(event)
         if self._want_spin and not self._timer.isActive():
             self._clock.start()
             self._timer.start()
 
-    def hideEvent(self, event) -> None:                   # noqa: N802
+    @override
+    def hideEvent(self, event: QHideEvent) -> None:                   # noqa: N802
         self._timer.stop()
         super().hideEvent(event)
 
