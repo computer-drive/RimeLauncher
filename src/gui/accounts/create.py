@@ -69,7 +69,7 @@ class LoginMicrosoftAccount(QWidget):
 
 
 
-    def worker_update(self, progress: Accounts.login_ms.Progress):
+    def worker_update(self, progress: AccountsService.login_ms.Progress):
         match progress.message:
             case "LoginUrl":
                 self.description_label.setText(
@@ -137,7 +137,7 @@ class LoginMicrosoftAccount(QWidget):
             
             self.run_worker()
 
-    def on_close(self, worker: Accounts.login_ms):
+    def on_close(self, worker: AccountsService.login_ms):
         worker.requestInterruption()
 
     def on_finish_click(self):

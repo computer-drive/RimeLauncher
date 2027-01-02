@@ -54,7 +54,7 @@ class Paths:
 
     @property
     def assets_index(self):
-        return self.assets / "index" # 共享assets索引
+        return self.assets / "indexes" # 共享assets索引
 
     @property
     def assets_objects(self):
@@ -81,6 +81,10 @@ class Paths:
     @property
     def logs(self):
         return self.data / "logs" # 日志目录
+
+    @property
+    def crash_report(self):
+        return self.logs / "crash_report" # 崩溃报告文件
 
     @staticmethod
     def sanitize_filename(  
@@ -143,7 +147,7 @@ class Paths:
         '''确保所有路径存在，若不存在则会创建'''
         for path in [ self.cache, self.libraries, self.assets_logging, self.logs,
                 self.assets, self.mods, self.instances, self.natives, self.gamedata,
-                self.tmp,
+                self.tmp, self.crash_report,
                 self.assets_index, self.assets_objects]:
             
             path.mkdir(parents=True, exist_ok=True)

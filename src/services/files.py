@@ -2,8 +2,8 @@ import hashlib
 from typing import overload, Literal
 from pathlib import Path
 
-from ...database import Files
-from ...utils.paths import paths
+from ..database import Files
+from ..utils.paths import paths
 
 
 class FileService:

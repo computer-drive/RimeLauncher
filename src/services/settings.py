@@ -12,13 +12,13 @@ class SettingsService:
         DEFAULT_ACCOUNT = "default_account"
     
     @classmethod
-    def get[T](cls,
+    def get(cls,
         key: str,
-        default: T | _MISSING = _MISSING
-        ) -> T:
+        default: Any | _MISSING = _MISSING
+        ) -> object| _MISSING:
         
         use_database()
-
+        # print(key)
         setting = Settings.get_or_none(key=key)
         if setting is None:
             if default is _MISSING:

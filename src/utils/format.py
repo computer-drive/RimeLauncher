@@ -1,3 +1,5 @@
+import re
+from typing import Literal, cast
 
 _UNITS = ("B", "KiB", "MiB", "GiB", "TiB")
 
@@ -30,4 +32,27 @@ def format_size(n: int) -> str:
 
     return f"{integer_part:,}.{fractional_part:02d} {units[idx]}"
 
-        
+#! AI Generated
+def substitute(text: str, ctx: dict[str, str]):
+    '''格式化${}格式的字符串'''
+
+    return re.sub(r"\$\{(\w+)\}", lambda m: ctx.get(m.group(1), m.group(0)), text)
+
+_ANSI_RE = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]")
+
+_LEVEL_RE = re.compile(
+    r"^\s*(?:\[[^\]\r\n]+\]\s*)*?"
+    r"\[[^\]\r\n]*?/(DEBUG|INFO|WARN|ERROR|FATAL)\s*\]"
+)
+
+def parse_level(text: str) -> Literal["INFO", "WARN", "ERROR", "FATAL", "DEBUG", None]:
+    '''解析一条日志中的级别，返回INFO/WARN/ERROR'''
+    line = _ANSI_RE.sub('', text).strip()
+
+    m = _LEVEL_RE.match(line)
+    if m:
+        return cast(Literal["DEBUG", "INFO", "WARN", "ERROR", "FATAL"],m.group(1))
+    else:
+        return None
+    
+

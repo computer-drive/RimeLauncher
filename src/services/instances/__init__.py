@@ -1,1 +1,1 @@
-from .service import InstanceService as InstanceService
+lazy from .service import InstanceService as InstanceService
