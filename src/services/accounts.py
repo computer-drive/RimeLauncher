@@ -1,10 +1,11 @@
 from __future__ import annotations
-from typing import override, Any, Literal, cast
+from typing import override, Any, Literal, cast, overload
 from dataclasses import dataclass, field
 import secrets
 import threading
 from datetime import datetime, timedelta
 import logging
+from textwrap import dedent
 
 from PySide6.QtCore import (QObject,
     Signal,
@@ -27,6 +28,8 @@ from ..utils.logging import get_logger
 lazy from ..config import use_config
 from .settings import SettingsService
 lazy from ..qt.thread import TaskThread
+from ..const import APP_ID
+
 
 #region Pydantic Models
 class DeviceCodeResponse(BaseModel):
@@ -88,7 +91,7 @@ class MCProfileResponse(BaseModel):
 #endregion
 
 #region #! 一些常量
-APP_ID = "ba0066a5-1eee-4e44-bf56-5687702e170c"
+
 REDIRECT_URI = "callback"
 
 
@@ -222,7 +225,6 @@ def refresh_mc_token(session: Session, ms_access_token: str):
 
     return True, (mc_token.username, mc_token.access_token, mc_token.expires_at)
 
-    
 def get_profile(session: Session, mc_token: str):
     '''获取minecraft账户信息'''
     response = session.get(GET_MC_PROFILE, headers={
@@ -369,11 +371,11 @@ class _LoginWorker(TaskThread):
 
 
         # 2、生成登录url
-        login_url = f'''{LOGIN_URL}?client_id={app_id}
-&response_type=code
-&redirect_uri=http://localhost:{self._server_port}/{redirect_uri}
-&scope=XboxLive.signin%20XboxLive.offline_access
-&state={validation_text}'''
+        login_url = dedent(f'''{LOGIN_URL}?client_id={app_id}
+        &response_type=code
+        &redirect_uri=http://localhost:{self._server_port}/{redirect_uri}
+        &scope=XboxLive.signin%20XboxLive.offline_access
+        &state={validation_text}''')
 
         self.update.emit(
             self.Progress(
@@ -558,7 +560,6 @@ class _LoginWorker(TaskThread):
             }))
             
 
-
 class SetDefaultAccount(TaskThread):
     finished = Signal(str)
 
@@ -587,9 +588,71 @@ class SetDefaultAccount(TaskThread):
             return
       
 
+def refresh_account(account: Accounts):
+    '''
+    刷新账户信息。
+    '''
+    session = Session()
+
+    app_id = use_config().accounts.override.ms_client_id or APP_ID
+
+    if account.kind != "microsoft":
+        return "no_need_refresh"
+
+    refreshed = False
+    
+    if datetime.now() > account.ms_expires_at:
+        ms_refresh_token, ms_access_token, expires_at = refresh_ms_token(
+            session,
+            account.ms_refresh_token,
+            app_id
+        )
+        refreshed = True
+
+        with use_database().atomic():
+            account.ms_refresh_token = ms_refresh_token
+            account.ms_access_token = ms_access_token
+            account.ms_expires_at = expires_at
+            account.save()
+
+    if datetime.now() > account.mc_expires_at:
+        success, result = refresh_mc_token(
+            session,
+            account.ms_access_token,
+        )
+
+        if success and isinstance(result, tuple):
+            with use_database().atomic():
+                account.mc_access_token = result[1]
+                account.mc_expires_at = result[2]
+                account.save()
+
+            refreshed = True
+
+        else:
+            return "error"
+
+    if refreshed:
+        return "success"
+    else:
+        return "not_refresh"
 
         
+
+
+
+    
+
+
+
         
+    
+    
+
+        
+    
+
+
 
 class AccountsService(QObject):
     login_ms = _LoginWorker
