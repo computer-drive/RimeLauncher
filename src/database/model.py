@@ -133,6 +133,8 @@ class MCLibraries(BaseModel):
             Check('is_native = true OR "order" IS NOT NULL'),
         ]
 
+    id = AutoField()
+
     version = ForeignKeyField(MCVersions, backref="+")
 
     maven_path = CharField()
@@ -202,9 +204,16 @@ class Instances(BaseModel):
         table_name = "instances"
 
         constraints = [
-            Check("status in ('available', 'installing')"),
+            Check("status in ('available', 'installing', 'running')"),
             Check('status = "installing" OR "client_file_id" IS NOT NULL'),
-            # Check('status = "installing" OR "logging_config_id" IS NOT NULL'),
+            Check(
+                """status != 'running' OR (
+                    monitor_port IS NOT NULL
+                    AND monitor_token IS NOT NULL
+                    AND monitor_pid IS NOT NULL
+                ) """
+            
+            )
 
 
         ]
@@ -219,14 +228,13 @@ class Instances(BaseModel):
 
     logging_config = ForeignKeyField(Files, backref="+", null=True) # 日志配置文件
 
-    default_account = ForeignKeyField(Accounts, backref="+", null=True, on_delete='SET NULL')
-
-    default_java = ForeignKeyField(Java, backref="+", null=True, on_delete='SET NULL')
-
     startup_count = IntegerField(default=0) # 启动次数
 
     status = CharField() # 实例状态
 
+    monitor_port = IntegerField(null=True)
+    monitor_token = CharField(null=True)
+    monitor_pid = IntegerField(null=True)
 
 class AssetsReference(BaseModel):
     class Meta:
@@ -242,6 +250,17 @@ class AssetsReference(BaseModel):
     asset_file = ForeignKeyField(Files, backref="+")
 
     instance = ForeignKeyField(Instances, backref="+")
+
+class AssetsIndexReference(BaseModel):
+    class Meta:
+        table_name = "assets_index_reference"
+
+    id =  AutoField()
+
+    assets_index = ForeignKeyField(MCAssetsIndex, backref="+")
+
+    file = ForeignKeyField(Files, backref="+")
+
 
 class NativePackages(BaseModel):
     class Meta:
@@ -319,6 +338,7 @@ ALL = [
     MCAssetsObjects,
     Java,
     MCAssetsIndex,
+    AssetsIndexReference,
     NativePackages,
     NativePackageFiles,
     Settings
