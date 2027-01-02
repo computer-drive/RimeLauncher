@@ -32,6 +32,7 @@ from ...database import (
     NativePackages,
     NativePackageFiles,
     AssetsReference,
+    AssetsIndexReference,
     LibrariesReference,
 )
 from ...utils.logging import get_logger
@@ -40,7 +41,7 @@ lazy from ...utils.cache import use_cache
 from ...utils.paths import paths, sanitize_unique_filename
 from ...utils.format import format_size
 from .schema import *
-
+#endregion
 
 
 ASSETS_OBJECTS_URL = "https://resources.download.minecraft.net/"
@@ -198,11 +199,15 @@ class InstallInstance(TaskThread):
         kind: Literal["client",
             "logging",
             "assets",
+            "assets_index",
             "library",
             "native_library"
         ]
 
         asset: MCAssetsObjects | None = None
+
+        asset_index: MCAssetsIndex | None = None
+
         library: MCLibraries | None = None
 
         @dataclass
@@ -283,13 +288,23 @@ class InstallInstance(TaskThread):
             .where(MCAssetsObjects.assets_index == version.assets)
         ):
             files.append(cls.FileInfo(
-                path = paths.assets / asset.hash[:2] / asset.hash,
+                path = paths.assets_objects / asset.hash[:2] / asset.hash,
                 url = ASSETS_OBJECTS_URL + asset.hash[:2] + "/" + asset.hash,
                 hash = asset.hash,
                 kind = "assets",
                 size = asset.size,
                 asset = asset,
             ))
+        
+        # 4、assets_index
+        files.append(cls.FileInfo(
+            path = paths.assets_index / cast(MCAssetsIndex, version.assets).id + ".json",
+            url = cast(MCAssetsIndex, version.assets).url,
+            hash = cast(MCAssetsIndex, version.assets).sha1,
+            kind = "assets_index",
+            size = cast(MCAssetsIndex, version.assets).size,
+            asset_index = version.assets,
+        ))
 
         # 4、库
 
@@ -631,14 +646,16 @@ class InstallInstance(TaskThread):
                     ref_queue.put(file)
                 else:
                     # 解压文件
-                    exclude = file.extract_exclude or []
+                    exclude = file.extract_exclude or ["META-INF/"]
 
                     extract_files_info: list[tuple[Path, str, int, str]] = []
 
                     with zipfile.ZipFile(temp_path, "r") as zip_ref:
                         for zip_file_info in zip_ref.infolist():
 
-                            if zip_file_info.filename in exclude or zip_file_info.is_dir():
+                            if zip_file_info.is_dir() or (
+                                any(zip_file_info.filename.startswith(ex) for ex in exclude)
+                            ):
                                 continue
                                 
         
@@ -759,7 +776,14 @@ class InstallInstance(TaskThread):
                             instance.logging_config = file
                             instance.save()
 
-                        case "assets":
+                        case "assets_index":
+                            asset_index = AssetsIndexReference(
+                                assets_index = file_info.asset_index,
+                                file = file,
+                            )
+                            asset_index.save()
+
+                        case "assets":  
                             if file_info.asset is None:
                                 raise ValueError("assets 文件必须关联资源对象")
                             asset = AssetsReference(
